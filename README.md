@@ -1,6 +1,6 @@
 # Steptoes
 
-Your WiZ smart lights, in time with the music. Steptoes listens to the music playing in your room and moves your Philips WiZ color bulbs with every beat, build and drop. Free, and it runs on your own computer: the audio is analyzed in your browser and never uploaded anywhere.
+Your smart lights, in time with the music. Steptoes listens to the music playing in your room and moves your lights with every beat, build and drop. Works with Philips WiZ color bulbs today, more brands coming. Free, and it runs on your own computer: the audio is analyzed in your browser and never uploaded anywhere.
 
 ## Quick start
 
@@ -78,3 +78,12 @@ Works with any WiZ color bulb or lamp. Tip: for the cleanest result, play music 
 ## Privacy
 
 Audio is analyzed in your browser and never leaves your computer. Bulb commands stay on your local network. Spotify, if you connect it, talks only to Spotify's own API with your Client ID. There is no account, no tracking, no server of ours.
+
+
+## Download the app (no terminal)
+
+Grab the latest build from the [Releases page](https://github.com/NJ-0803/steptoes/releases/latest): `Steptoes-Mac.zip` or `Steptoes-Windows.zip`. Unzip and open it. On Mac the first time, right-click the app and choose Open; it offers to start at login. The app runs the same helper as `server.js` at 127.0.0.1:5757, so https://steptoes.vercel.app finds it automatically.
+
+## Roadmap
+
+- More light brands. The helper is now pluggable: each brand is a module in `brands/` (see `brands/wiz.js` for the adapter interface: discover, setColor, setWarm, setOff). WiZ is implemented and tested. Philips Hue (local bridge API), LIFX (LAN protocol) and Govee (LAN control) are planned and need testing on real hardware.

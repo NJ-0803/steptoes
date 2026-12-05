@@ -105,3 +105,6 @@ canvas#viz{height:90px}
 .chill{margin-bottom:10px}
 .chill.on{border-color:rgb(var(--rose))}
 @media(prefers-reduced-motion:reduce){body:before{animation:none}}
+.dlrow{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 10px}
+.dlrow a{text-decoration:none;display:inline-block}
+.helpbox a{color:rgb(var(--rose))}
