@@ -36,7 +36,7 @@ h2{font:500 12px var(--font-mono);text-transform:uppercase;letter-spacing:.08em;
 input:not([type]),input[type=text],select{min-height:44px;background:rgb(var(--bg));border:1px solid rgb(var(--control));border-radius:var(--radius-control);padding:10px 14px;color:inherit;font:inherit}input:not([type]){flex:1;min-width:0}
 button{font:500 14px var(--font-body);min-height:44px;border-radius:var(--radius-control);padding:10px 18px;border:1px solid rgb(var(--control));background:rgb(var(--surface2));color:rgb(var(--ink));cursor:pointer;transition:transform .15s var(--ease-out),background .15s}
 button:hover{background:rgb(var(--line))}button:active{transform:scale(.97)}
-.primary{background:rgb(var(--accent));border-color:rgb(var(--accent));color:rgb(var(--accent-ink));font-weight:600;padding:10px 34px}.primary:hover{background:rgb(160 60 74)}
+.primary{background:rgb(var(--accent));border-color:rgb(var(--accent));color:rgb(var(--accent-ink));font-weight:600;padding:10px 34px}.primary:hover{background:rgb(36 180 162)}
 .ghost{background:transparent}.sm{min-height:44px;font-size:13px}
 :focus-visible{outline:2px solid rgb(var(--rose));outline-offset:2px}
 .hint{color:rgb(var(--faint));font-size:13px;margin:10px 0 0}
