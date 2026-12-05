@@ -1,0 +1,1 @@
+{"name":"steptoes","version":"2.0.0","description":"Steptoes: music sync for WiZ smart lights","scripts":{"start":"node server.js"},"license":"MIT"}
