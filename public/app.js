@@ -6,7 +6,7 @@ let API = HOSTED ? '' : '', helperOk = !HOSTED;
 async function findHelper() {
   if (!HOSTED) { helperOk = true; setHelper(true); return true; }
   const ports = [+localStorage.getItem('wiz_port') || 0, ...Array.from({ length: 21 }, (_, i) => 5757 + i)].filter(Boolean);
-  for (const p of ports) { try { const r = await fetch(`http://localhost:${p}/api/ping`, { signal: AbortSignal.timeout(800) }); if ((await r.json()).wizsync) { API = `http://localhost:${p}`; localStorage.setItem('wiz_port', p); helperOk = true; setHelper(true); return true; } } catch {} }
+  for (const p of ports) { try { const r = await fetch(`http://localhost:${p}/api/ping`, { signal: AbortSignal.timeout(800) }); const j = await r.json(); if (j.wizsync) { API = `http://localhost:${p}`; localStorage.setItem('wiz_port', p); helperOk = true; helperVer = j.version || ''; setHelper(true); return true; } } catch {} }
   helperOk = false; setHelper(false); return false;
 }
 function setHelper(ok) { const e = $('helper'); if (e) { e.textContent = ok ? 'Helper: connected' : 'Helper: not found'; e.className = 'status' + (ok ? ' live' : ''); } const hb = $('helpbox'); if (hb) hb.hidden = ok || !HOSTED; }
@@ -20,6 +20,7 @@ $('theme').onclick = () => { const t = document.documentElement.dataset.theme ==
 $('retry').onclick = async () => { await findHelper(); if (helperOk) scan(); };
 let mode = 'pulse', ctx, analyser, stream, timer, running = false, bins;
 let hue = 0, bassAvg = 0, lastBeat = 0, beatHue = 0, level = 0, sm = { b: 0, m: 0, h: 0 };
+let helperVer = '';
 let known = JSON.parse(localStorage.getItem('wiz_known') || '[]'), picked = new Set(JSON.parse(localStorage.getItem('wiz_picked') || '[]'));
 const color = { rgb: [142, 51, 64], dim: 20 };
 $('auto').onchange = () => { document.querySelectorAll('.manual').forEach(e => e.style.opacity = $('auto').checked ? .4 : 1); };
@@ -33,11 +34,14 @@ function drawBulbs() {
     $('bulbs').appendChild(b); });
 }
 async function scan() {
-  $('findmsg').textContent = 'Looking for WiZ lights on your WiFi...';
-  try { const l = await (await fetch(API + '/api/discover')).json();
+  $('findmsg').textContent = 'Looking for lights on your WiFi...';
+  try { const r = await fetch(API + '/api/discover'); if (!r.ok) throw new Error('http ' + r.status); const l = await r.json();
     l.forEach(ip => { if (!known.includes(ip)) { known.push(ip); picked.add(ip); } }); saveBulbs(); drawBulbs();
     $('findmsg').textContent = l.length ? `Found ${l.length} light${l.length > 1 ? 's' : ''}. Tap to select or deselect. Tapping blinks the light.` : 'No lights found. Check this computer is on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security). You can also add one by IP below.'; }
-  catch { $('findmsg').textContent = 'Scan failed. Is the Steptoes window still running?'; }
+  catch { const up = await findHelper();
+    if (!up) $('findmsg').textContent = 'Cannot reach the Steptoes app on this computer. Open it (or run node server.js), then tap Scan again.';
+    else if (!helperVer) $('findmsg').innerHTML = 'The Steptoes helper on this computer is an old version. <a href="https://github.com/NJ-0803/steptoes/releases/latest" target="_blank" rel="noopener">Get the new app</a> (or pull the latest code), open it, then tap Scan again.';
+    else $('findmsg').textContent = 'Scan failed even though the app is up. Tap Scan again, or restart the Steptoes app.'; }
 }
 $('find').onclick = async () => { if (!helperOk && !(await findHelper())) return; scan(); };
 $('add').onclick = () => { const ip = $('manual').value.trim(); if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { if (!known.includes(ip)) known.push(ip); picked.add(ip); saveBulbs(); drawBulbs(); $('manual').value = ''; } };
@@ -58,7 +62,8 @@ function sendFrame(now) {
   if (L.length > 1 && sp > 0) post({ bulbs: L.map((ip, i) => { const f = sampleAt(now - i * sp); return { ip, r: f.rgb[0], g: f.rgb[1], b: f.rgb[2], dimming: Math.round(f.dim) }; }) });
   else post({ r: color.rgb[0], g: color.rgb[1], b: color.rgb[2], dimming: Math.round(color.dim) });
 }
-const post = o => fetch(API + '/api/set', { method: 'POST', body: JSON.stringify({ ips: ips(), ...o }) }).catch(() => {});
+let postFails = 0;
+const post = o => fetch(API + '/api/set', { method: 'POST', body: JSON.stringify({ ips: ips(), ...o }) }).then(() => { postFails = 0; }).catch(async () => { if (++postFails === 5) { const up = await findHelper(); if (!up) { const fm = $('findmsg'); if (fm) fm.textContent = 'Lost the Steptoes app on this computer. Open it again, then tap Scan again on the Lights tab.'; } } });
 function setStatus(t, live) { $('status').textContent = t; $('status').className = 'status' + (live ? ' live' : ''); }
 function halt(turnOff) { running = false; stopTicker(); setTimeout(showBpm, 0); stream && stream.getTracks().forEach(t => t.stop()); ctx && ctx.close(); setStatus('Idle'); post(turnOff ? { off: true } : { warm: true }); }
 $('start').onclick = async () => {

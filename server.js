@@ -21,7 +21,7 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Access-Control-Allow-Private-Network', 'true');
   }
   if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
-  if (url === '/api/ping') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ wizsync: true, brands: brands.map(b => b.id) })); return; }
+  if (url === '/api/ping') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ wizsync: true, version: '1.1.0', brands: brands.map(b => b.id) })); return; }
   if (req.method === 'POST' && url === '/api/set') {
     const b = await body(req); const ips = (b.ips || []).filter(ipOk);
     if (b.off) wiz.setOff(ips);
