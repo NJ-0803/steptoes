@@ -4,10 +4,14 @@ Your smart lights, in time with the music. Steptoes listens to the music playing
 
 ## Quick start
 
-1. Install Node.js (free, nodejs.org) if you don't have it.
-2. Mac: double-click "Start Steptoes.command". Windows: double-click "Start Steptoes.bat". (Or run `npm start` in this folder.) Mac note: if it is blocked the first time, right-click the file and choose Open.
-3. Your browser opens. Your bulbs are found automatically.
+**Easiest: the app (no terminal, no Node.js).**
+
+1. Download the app from the [Releases page](https://github.com/NJ-0803/steptoes/releases/latest): `Steptoes-Mac.zip` or `Steptoes-Windows.zip`. Unzip it.
+2. Open it. Mac first time: right-click the app and choose Open (it's unsigned), and say Allow if macOS asks about finding devices on your local network, your lights need that. It offers to start at login, and a browser tab opens.
+3. Open https://steptoes.vercel.app (or use the local tab it opened). Your bulbs are found automatically.
 4. Pick a style, press Start, allow the microphone, play music.
+
+**From source instead:** install Node.js (free, nodejs.org), download this repo (Code, Download ZIP, or `git clone`), then Mac: double-click "Start Steptoes.command", Windows: double-click "Start Steptoes.bat" (or run `npm start` in the folder). Same thing from step 3.
 
 That's it. No account, no sign-up.
 
@@ -55,7 +59,7 @@ Setup:
 
 ## The local helper
 
-WiZ bulbs only listen on your home WiFi, and a website cannot reach them directly. The helper is the small `server.js` in this folder: it serves the UI locally and forwards color commands to your bulbs over UDP. It runs with `node server.js` (default port 5757), and it is also what lets a hosted copy of the site (for example on Vercel) drive your bulbs: the hosted page talks to the helper on your computer (localhost ports 5757-5777, with CORS and Private Network Access headers). The status chip shows "Helper: connected" when it is found. The helper accepts only localhost and *.vercel.app origins (extend with `ALLOWED_ORIGINS=comma,separated,origins`).
+WiZ bulbs only listen on your home WiFi, and a website cannot reach them directly. The helper is the small `server.js` in this folder: it serves the UI locally and forwards color commands to your bulbs over UDP. The packaged app from Releases is this same helper bundled with Node.js, so nothing needs installing. From source it runs with `node server.js` (default port 5757), and it is also what lets a hosted copy of the site (for example on Vercel) drive your bulbs: the hosted page talks to the helper on your computer (localhost ports 5757-5777, with CORS and Private Network Access headers). The status chip shows "Helper: connected" when it is found. The helper accepts only localhost and *.vercel.app origins (extend with `ALLOWED_ORIGINS=comma,separated,origins`).
 
 ## Hosting on Vercel (optional)
 
@@ -65,6 +69,7 @@ Put this folder in a git repo and import it in Vercel; vercel.json serves /publi
 
 - Computer and bulb must be on the same WiFi (2.4 GHz networks count).
 - In the WiZ app: Settings > Security > turn on "Allow local communication".
+- On macOS: System Settings > Privacy & Security > Local Network, and make sure Steptoes (or Terminal, if you run from source) is allowed. If you clicked Don't Allow when it asked, the site still says "Helper: connected" but no lights appear.
 - You can also type the bulb IP (WiZ app > bulb settings > About) under "Add a light by IP".
 
 Works with any WiZ color bulb or lamp. Tip: for the cleanest result, play music from speakers near the computer, or choose a loopback input in your system sound settings.
@@ -80,9 +85,14 @@ Works with any WiZ color bulb or lamp. Tip: for the cleanest result, play music 
 Audio is analyzed in your browser and never leaves your computer. Bulb commands stay on your local network. Spotify, if you connect it, talks only to Spotify's own API with your Client ID. There is no account, no tracking, no server of ours.
 
 
-## Download the app (no terminal)
+## The app
 
-Grab the latest build from the [Releases page](https://github.com/NJ-0803/steptoes/releases/latest): `Steptoes-Mac.zip` or `Steptoes-Windows.zip`. Unzip and open it. On Mac the first time, right-click the app and choose Open; it offers to start at login. The app runs the same helper as `server.js` at 127.0.0.1:5757, so https://steptoes.vercel.app finds it automatically.
+The Quick start covers install. Notes:
+
+- The app runs the same helper as `server.js` at 127.0.0.1:5757, so https://steptoes.vercel.app finds it automatically. Opening the app again just opens the site.
+- The Mac build is Intel (x64) and runs on Apple Silicon through Rosetta; macOS offers to install Rosetta once if needed.
+- It runs quietly in the background (no dock or menu-bar icon). To quit it: Activity Monitor, find "steptoes-bin", stop it. On Windows, close its console window.
+- The app is unsigned, so Mac asks for right-click, Open the first time, and Windows SmartScreen may ask for "More info", "Run anyway".
 
 ## Roadmap
 
