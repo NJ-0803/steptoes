@@ -108,3 +108,7 @@ canvas#viz{height:90px}
 .dlrow{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 10px}
 .dlrow a{text-decoration:none;display:inline-block}
 .helpbox a{color:rgb(var(--rose))}
+.status.bad{border-style:dashed;border-color:rgb(var(--rose));color:rgb(var(--rose))}
+.status.warn{border-style:dashed;border-color:rgb(var(--faint))}
+.bulb.dead{opacity:.55;border-style:dashed}
+.bulb.dead:before{background:transparent;border-color:rgb(var(--rose))}

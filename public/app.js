@@ -10,7 +10,42 @@ async function findHelper() {
   for (const p of ports) { try { const r = await fetch(`http://localhost:${p}/api/ping`, { signal: AbortSignal.timeout(800) }); const j = await r.json(); if (j.wizsync) { API = `http://localhost:${p}`; localStorage.setItem('wiz_port', p); helperOk = true; helperVer = j.version || ''; setHelper(true); return true; } } catch {} }
   helperOk = false; setHelper(false); return false;
 }
-function setHelper(ok) { const e = $('helper'); if (e) { e.textContent = ok ? 'Helper: connected' : 'Helper: not found'; e.className = 'status' + (ok ? ' live' : ''); } const hb = $('helpbox'); if (hb) hb.hidden = ok || !HOSTED; }
+function setHelper(ok) { const e = $('helper'); if (e) { e.textContent = ok ? 'Computer: connected' : 'Computer: not running'; e.className = 'status' + (ok ? ' live' : ''); } const hb = $('helpbox'); if (hb) hb.hidden = ok || !HOSTED; drawLamp(); }
+// ---- is the lamp actually there? ----
+// A colour command goes out over UDP and nothing comes back, so a sent packet proves nothing.
+// WiZ bulbs do answer getPilot, so every few seconds we ask the selected bulbs and only call the
+// lamp connected when one replies. The badge for this computer is about the helper, not the lamp.
+let reach = new Set(), lastProbe = 0, probeBusy = false, probeTimer = null;
+function drawLamp() {
+  const el = $('lamp'); if (!el) return;
+  const want = ips(), ok = want.filter(ip => reach.has(ip));
+  if (!want.length) { el.textContent = 'No lamp selected'; el.className = 'status'; return; }
+  if (!lastProbe) { el.textContent = 'Lamp: checking...'; el.className = 'status'; return; }
+  if (ok.length === want.length) { el.textContent = want.length > 1 ? `Lamps: ${want.length} answering` : 'Lamp: connected'; el.className = 'status live'; }
+  else if (!ok.length) { el.textContent = 'Lamp: not reachable'; el.className = 'status bad'; }
+  else { el.textContent = `Lamp: ${ok.length} of ${want.length} answering`; el.className = 'status warn'; }
+}
+async function probeLamps() {
+  if (probeBusy) return;
+  const want = ips();
+  if (!want.length) { reach = new Set(); lastProbe = 0; drawBulbs(); drawLamp(); return; }
+  probeBusy = true;
+  try {
+    let answered = null;
+    try {
+      const r = await fetch(API + '/api/probe', { method: 'POST', body: JSON.stringify({ ips: want }) });
+      if (r.ok) { const j = await r.json(); answered = want.filter(ip => j[ip]); }
+    } catch {}
+    if (!answered) { // helper without the probe endpoint: a discovery reply is the same proof
+      const r = await fetch(API + '/api/discover');
+      if (r.ok) { const l = await r.json(); answered = want.filter(ip => l.includes(ip)); }
+    }
+    if (answered) { reach = new Set(answered); lastProbe = performance.now(); }
+  } catch {}
+  probeBusy = false; drawBulbs(); drawLamp();
+}
+function startProbing() { stopProbing(); probeTimer = setInterval(probeLamps, 10000); probeLamps(); }
+function stopProbing() { if (probeTimer) { clearInterval(probeTimer); probeTimer = null; } }
 // ---- tabs ----
 function go(n) { document.querySelectorAll('.panel').forEach(p => p.classList.toggle('on', p.dataset.tab === n)); document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.go === n)); location.hash = n; }
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => go(t.dataset.go));
@@ -42,15 +77,19 @@ const msg = t => $('msg').textContent = t || '';
 function saveBulbs() { localStorage.setItem('wiz_known', JSON.stringify(known)); localStorage.setItem('wiz_picked', JSON.stringify([...picked])); }
 function drawBulbs() {
   $('bulbs').innerHTML = '';
-  known.forEach(ip => { const b = document.createElement('div'); b.className = 'bulb' + (picked.has(ip) ? ' on' : ''); b.textContent = ip;
-    b.onclick = () => { picked.has(ip) ? picked.delete(ip) : picked.add(ip); saveBulbs(); drawBulbs(); post({ r: 255, g: 255, b: 255, dimming: 60 }); setTimeout(() => !running && post({ warm: true }), 400); };
+  known.forEach(ip => { const b = document.createElement('div'); const dead = lastProbe && !reach.has(ip);
+    b.className = 'bulb' + (picked.has(ip) ? ' on' : '') + (dead ? ' dead' : ''); b.textContent = ip;
+    if (dead) b.title = 'Not answering. Check the lamp is on, on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security).';
+    b.onclick = () => { picked.has(ip) ? picked.delete(ip) : picked.add(ip); saveBulbs(); drawBulbs(); drawLamp(); probeLamps(); post({ r: 255, g: 255, b: 255, dimming: 60 }); setTimeout(() => !running && post({ warm: true }), 400); };
     $('bulbs').appendChild(b); });
 }
 async function scan() {
   $('findmsg').textContent = 'Looking for lights on your WiFi...';
   try { const r = await fetch(API + '/api/discover'); if (!r.ok) throw new Error('http ' + r.status); const l = await r.json();
-    l.forEach(ip => { if (!known.includes(ip)) { known.push(ip); picked.add(ip); } }); saveBulbs(); drawBulbs();
-    $('findmsg').textContent = l.length ? `Found ${l.length} light${l.length > 1 ? 's' : ''}. Tap to select or deselect. Tapping blinks the light.` : 'No lights found. Check this computer is on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security). You can also add one by IP below.'; }
+    l.forEach(ip => { if (!known.includes(ip)) { known.push(ip); picked.add(ip); } }); saveBulbs();
+    // the scan is itself a round trip: only bulbs that answered are in the list
+    lastProbe = performance.now(); reach = new Set(l); drawBulbs(); drawLamp();
+    $('findmsg').textContent = l.length ? `Found ${l.length} light${l.length > 1 ? 's' : ''}. Tap to select or deselect. Tapping blinks the light.` : (known.length ? 'No light answered. Check the lamp is on, on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security).' : 'No lights found. Check this computer is on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security). You can also add one by IP below.'); }
   catch { const up = await findHelper();
     if (!up) $('findmsg').textContent = 'Cannot reach the Steptoes app on this computer. Open it (or run node server.js), then tap Scan again.';
     else if (!helperVer) $('findmsg').innerHTML = 'The Steptoes helper on this computer is an old version. <a href="https://github.com/NJ-0803/steptoes/releases/latest" target="_blank" rel="noopener">Get the new app</a> (or pull the latest code), open it, then tap Scan again.';
@@ -58,7 +97,7 @@ async function scan() {
 }
 $('find').onclick = async () => { if (!helperOk && !(await findHelper())) return; scan(); };
 $('add').onclick = () => { const ip = $('manual').value.trim(); if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { if (!known.includes(ip)) known.push(ip); picked.add(ip); saveBulbs(); drawBulbs(); $('manual').value = ''; } };
-drawBulbs(); findHelper().then(ok => ok ? scan() : ($('findmsg').textContent = 'Start the local helper, then press Scan again.'));
+drawBulbs(); findHelper().then(ok => ok ? (scan(), startProbing()) : ($('findmsg').textContent = 'Start the local helper, then press Scan again.'));
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { mode = b.dataset.m; document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x === b)); });
 async function listMics() {
   try { const d = (await navigator.mediaDevices.enumerateDevices()).filter(x => x.kind === 'audioinput'); const cur = $('src').value;
@@ -83,6 +122,8 @@ $('start').onclick = async () => {
   if (running) return;
   if (!helperOk && !(await findHelper())) { msg('The local helper is not running. Start it (node server.js), then press Start again.'); go('lights'); return; }
   if (!ips().length) { msg('Select at least one light first.'); go('lights'); return; }
+  await probeLamps();
+  if (!ips().some(ip => reach.has(ip))) { msg('The lamp is not answering. Check it is powered, on the same WiFi as this computer, and that "Allow local communication" is on in the WiZ app (Settings, Security). Then press Scan again on the Lights tab.'); go('lights'); return; }
   msg('');
   try {
     if ($('tab').checked) {

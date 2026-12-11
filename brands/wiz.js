@@ -32,6 +32,22 @@ module.exports = {
       setTimeout(() => resolve([...found.keys()].sort()), 1800);
     });
   },
+  // Ask each light directly and wait for the reply: { ip: true|false }.
+  // WiZ answers getPilot, so a light that is off the network or blocked stays false.
+  probe(ips) {
+    return new Promise(resolve => {
+      const out = {};
+      ips.forEach(ip => { out[ip] = false; });
+      if (!ips.length) { resolve(out); return; }
+      const onMsg = (msg, rinfo) => {
+        try { const j = JSON.parse(msg.toString()); if (j && j.result && rinfo.address in out) out[rinfo.address] = true; } catch {}
+      };
+      sock.on('message', onMsg);
+      const ask = () => ips.forEach(ip => send(ip, { method: 'getPilot', params: {} }));
+      ask(); setTimeout(ask, 350);
+      setTimeout(() => { sock.removeListener('message', onMsg); resolve(out); }, 900);
+    });
+  },
   setColor(targets, c) {
     targets.forEach(ip => send(ip, { id: 1, method: 'setPilot', params: { state: true, r: clamp(c.r, 0, 255), g: clamp(c.g, 0, 255), b: clamp(c.b, 0, 255), dimming: clamp(c.dimming, 10, 100) } }));
   },
