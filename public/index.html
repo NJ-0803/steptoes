@@ -24,7 +24,7 @@
 <section class="panel" id="p-sound" data-tab="sound" role="tabpanel"><div class="ph"><h1>Sound</h1><p>Where Steptoes listens.</p></div><div class="card"><h2>Sound</h2>
 <label class="stack">Listen with<select id="src"><option value="">Default microphone</option></select></label>
 <p class="hint">Music playing from a Bluetooth speaker, a phone or this computer's speakers all work: Steptoes hears it through the microphone. Pick the computer's built-in microphone, not the Bluetooth speaker's, for the best sound.</p>
-<label class="check"><input type="checkbox" id="tab"> Capture audio from this computer directly (Chrome or Edge: share a tab or screen and tick "share audio")</label></div><div class="card"><h2>Spotify (optional)</h2>
+<label class="check"><input type="checkbox" id="tab" checked> Listen to this computer's audio directly instead of the microphone (recommended: no room noise. Chrome or Edge: share a tab or screen and tick "share audio")</label></div><div class="card"><h2>Spotify (optional)</h2>
 <p class="hint" style="margin-top:0">Connect Spotify and Steptoes follows the real playback: instant pause and track-change detection, and it remembers each song's tempo and drops, so the next play locks instantly and the lights go dark right before a learned drop. Spotify does not give new apps beat or audio data, so the mic or tab audio is still used to hear the beat. Needs Spotify Premium on the app owner's account. YouTube Music has no official API, so use the mic for it.</p>
 <label class="stack">Spotify Client ID<input id="spcid" placeholder="paste your Client ID" autocomplete="off"></label>
 <p class="hint">Redirect URI to add in your Spotify app (exactly this): <code id="spuri"></code></p>
@@ -34,6 +34,7 @@
 </section>
 <section class="panel" id="p-style" data-tab="style" role="tabpanel"><div class="ph"><h1>Style</h1><p>Modes, colors and how the lights react.</p></div><div class="card"><button id="chill" class="bro chill"><b>Chill</b><small>Slow songs and late nights. Gentle color breathing in your palette, low intensity, no flashes or blackouts.</small></button>
 <button id="bro" class="bro"><b>Let me handle bro</b><small>Full send. Every color, locked to the song's intensity, maximum dance. Ignores the palettes. Never white.</small></button>
+<label><span>Brightness <output id="brightout">7</output> / 10</span><input type="range" id="bright" min="1" max="10" step="1" value="7"></label>
 <h2>Style</h2>
 <div class="modes" id="modes">
 <button data-m="pulse" class="on"><b>Pulse</b><small>Colors drift, brightness follows the music</small></button>
@@ -75,4 +76,4 @@
 <label>Update rate <select id="rate"><option value="80">12 / sec</option><option value="60" selected>16 / sec</option><option value="45">22 / sec</option></select></label></details></div></section>
 <div id="helpbox" class="card helpbox" hidden><h2>Get the Steptoes app</h2><p>Smart lights only listen on your home WiFi, and a website cannot reach them directly. The free Steptoes app runs quietly on this computer and connects them. Download it, open it, then come back here.</p><p class="dlrow"><a class="primary" href="https://github.com/NJ-0803/steptoes/releases/latest/download/Steptoes-Mac.zip">Mac</a> <a class="primary" href="https://github.com/NJ-0803/steptoes/releases/latest/download/Steptoes-Windows.zip">Windows</a></p><p class="hint">Mac: the first time, right-click the app and choose Open. It can start itself at login. The app stays on your computer and only talks to your lights. Works with WiZ today; more brands coming. Prefer the terminal? <a href="https://github.com/NJ-0803/steptoes">Run it from source</a>.</p><button id="retry" class="ghost">Check again</button></div>
 <footer>Audio is analysed in your browser and never leaves this computer. Needs the same WiFi as your lights.</footer>
-</main></div><script src="app.js"></script></body></html>
+</main></div><script src="beat-engine.js"></script><script src="app.js"></script></body></html>

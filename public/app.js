@@ -1,4 +1,5 @@
 const $ = id => document.getElementById(id);
+const BE = window.SteptoesBeat;
 const WANT_DEMO = location.hash === '#demo';
 // ---- helper connection: when hosted (e.g. Vercel) the page finds the local helper on this computer ----
 const HOSTED = !['localhost', '127.0.0.1', ''].includes(location.hostname);
@@ -18,9 +19,21 @@ go(['play', 'lights', 'sound', 'style'].includes(location.hash.slice(1)) ? locat
 { const t = localStorage.getItem('wiz_theme'); if (t) document.documentElement.dataset.theme = t; }
 $('theme').onclick = () => { const t = document.documentElement.dataset.theme === 'evening' ? 'daylight' : 'evening'; document.documentElement.dataset.theme = t; localStorage.setItem('wiz_theme', t); };
 $('retry').onclick = async () => { await findHelper(); if (helperOk) scan(); };
-let mode = 'pulse', ctx, analyser, stream, timer, running = false, bins;
+// where Steptoes listens: tab audio is the default because it carries the music and none of the
+// room, so the beat detector never has to argue with a fan, traffic or people talking
+{ const tv = localStorage.getItem('wiz_tab'); $('tab').checked = tv === null ? true : tv === '1'; }
+$('tab').onchange = () => localStorage.setItem('wiz_tab', $('tab').checked ? '1' : '0');
+let mode = 'pulse', ctx, analyser, analyserBeat, hpFilter, stream, timer, running = false, bins, binsBeat;
 let hue = 0, bassAvg = 0, lastBeat = 0, beatHue = 0, level = 0, sm = { b: 0, m: 0, h: 0 };
 let helperVer = '';
+// beat engine: onset gate, tempo, builds/drops and the transition envelopes live in beat-engine.js
+const onsetDet = BE.createOnset({ minHz: 120, maxHz: 5200 });
+const tempo = BE.createTempo({ minBpm: 50, maxBpm: 90 });
+const drops = BE.createBuildDrop({});
+const trans = BE.createTransitions({});
+const strength = BE.createStrength({});
+const dimGlide = BE.createGlide({ upPerMs: 0.14, downPerMs: 0.08, deadband: 0.6 });
+let lastFrameAt = 0, lastAn = 0;
 let known = JSON.parse(localStorage.getItem('wiz_known') || '[]'), picked = new Set(JSON.parse(localStorage.getItem('wiz_picked') || '[]'));
 const color = { rgb: [142, 51, 64], dim: 20 };
 $('auto').onchange = () => { document.querySelectorAll('.manual').forEach(e => e.style.opacity = $('auto').checked ? .4 : 1); };
@@ -65,7 +78,7 @@ function sendFrame(now) {
 let postFails = 0;
 const post = o => fetch(API + '/api/set', { method: 'POST', body: JSON.stringify({ ips: ips(), ...o }) }).then(() => { postFails = 0; }).catch(async () => { if (++postFails === 5) { const up = await findHelper(); if (!up) { const fm = $('findmsg'); if (fm) fm.textContent = 'Lost the Steptoes app on this computer. Open it again, then tap Scan again on the Lights tab.'; } } });
 function setStatus(t, live) { $('status').textContent = t; $('status').className = 'status' + (live ? ' live' : ''); }
-function halt(turnOff) { running = false; stopTicker(); setTimeout(showBpm, 0); stream && stream.getTracks().forEach(t => t.stop()); ctx && ctx.close(); setStatus('Idle'); post(turnOff ? { off: true } : { warm: true }); }
+function halt(turnOff) { running = false; stopTicker(); setTimeout(showBpm, 0); stream && stream.getTracks().forEach(t => t.stop()); ctx && ctx.close(); trans.reset(); drops.reset(); setStatus('Idle'); post(turnOff ? { off: true } : { warm: true }); }
 $('start').onclick = async () => {
   if (running) return;
   if (!helperOk && !(await findHelper())) { msg('The local helper is not running. Start it (node server.js), then press Start again.'); go('lights'); return; }
@@ -81,10 +94,16 @@ $('start').onclick = async () => {
     }
   } catch { msg('Could not access audio. Allow the microphone for this page in your browser, then press Start again.'); return; }
   ctx = new AudioContext(); if (ctx.state === 'suspended') await ctx.resume();
+  const srcNode = ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
+  // two analysis paths: the full spectrum drives colour and level, the beat path is high-passed
+  // at 120 Hz on the microphone so rumble and traffic never reach the beat detector
   analyser = ctx.createAnalyser(); analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.6;
-  ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(analyser);
+  srcNode.connect(analyser);
+  analyserBeat = ctx.createAnalyser(); analyserBeat.fftSize = 1024; analyserBeat.smoothingTimeConstant = 0.6;
+  if ($('tab').checked) srcNode.connect(analyserBeat);
+  else { hpFilter = ctx.createBiquadFilter(); hpFilter.type = 'highpass'; hpFilter.frequency.value = 120; hpFilter.Q.value = 0.7; srcNode.connect(hpFilter); hpFilter.connect(analyserBeat); }
   stream.getAudioTracks()[0].onended = () => running && halt(false);
-  if (demoOn) stopDemo(); runStart = performance.now(); hist = []; running = true; silent = false; quietSince = loudSince = 0; peakRaw = .06; resetTempo(); resetDrop(); setStatus('Live', true); bins = null; cur = null; beatTimes = []; cal = $('auto').checked ? (loadCal() ? Object.assign(loadCal(), { n: 1 }) : null) : null; if (cal) { calStart = -1e9; cal.warm = true; } startTicker();
+  if (demoOn) stopDemo(); runStart = performance.now(); hist = []; running = true; silent = false; quietSince = loudSince = 0; peakRaw = .06; resetTempo(); resetDrop(); setStatus('Live', true); bins = null; binsBeat = null; cur = null; beatTimes = []; lastFrameAt = 0; dimGlide.reset(null); cal = $('auto').checked ? (loadCal() ? Object.assign(loadCal(), { n: 1 }) : null) : null; if (cal) { calStart = -1e9; cal.warm = true; } startTicker();
 };
 $('stop').onclick = () => running && halt(false);
 $('off').onclick = () => { running ? halt(true) : post({ off: true }); };
@@ -153,7 +172,7 @@ function trackLogic(now) {
   const pos = spPos(now);
   for (const d of t.drops) {
     if (!spBlack && pos > d - 1500 && pos < d - 250 && !dropFx.type) { spBlack = d; blackout = true; blackoutAt = now; }
-    else if (spBlack === d && pos >= d - 250) { spBlack = 0; blackout = false; dropFx = { type: 'burst', until: now + DROP_MS, hue: Math.random(), fireAt: 0 }; building = false; primeT = 0; }
+    else if (spBlack === d && pos >= d - 250) { spBlack = 0; blackout = false; dropFx = { type: 'burst', until: now + DROP_MS, hue: Math.random(), fireAt: 0 }; building = false; trans.drop(now, 'burst'); }
   }
   if (spBlack && (pos > spBlack + 1500 || pos < spBlack - 1600)) { spBlack = 0; blackout = false; }
 }
@@ -248,78 +267,28 @@ const norm = (s, v) => Math.max(0, Math.min(1, (v - s.lo) / (s.hi - s.lo)));
 $('recal').onclick = () => { localStorage.removeItem('wiz_cal'); cal = null; if (running) startCal(); };
 function startCal() { cal = freshCal(); calStart = performance.now(); setStatus('Learning the room...', true); }
 // ---- tempo (BPM) tracking ----
-// Onset strength (rise in the low/mid spectrum) is recorded every frame. Every ~0.3s the last 8 seconds are
-// autocorrelated to find the tempo (50-190 BPM, so slow ~60 BPM songs lock too), then a beat grid is aligned to the onsets and nudged to stay in phase.
-const T_ENV = 50, T_SEC = 8, T_N = T_ENV * T_SEC;
-let frames = [], prevBins = null, tempo = { bpm: 0, conf: 0, locked: false, cand: 0, miss: 0, next: 0, lastAn: 0, lastGood: 0 };
-function resetTempo() { frames = []; prevBins = null; tempo = { bpm: 0, conf: 0, locked: false, cand: 0, miss: 0, next: 0, lastAn: 0, lastGood: 0 }; showBpm(); }
+// The onset gate, the tempo search (50-90 BPM, slower reading wins a close call) and the beat
+// grid all live in beat-engine.js so the same code can be tested against real songs.
+function resetTempo() { tempo.reset(); onsetDet.reset(); strength.reset(); showBpm(); }
 function showBpm() { const e = $('bpm'); if (e) e.textContent = tempo.locked ? Math.round(tempo.bpm) + ' BPM' : (running ? 'finding tempo...' : ''); }
-function onsetOf(bins, hz) {
-  if (!prevBins) { prevBins = Uint8Array.from(bins); return 0; }
-  let s = 0; const top = Math.min(bins.length - 1, Math.floor(4000 / hz));
-  for (let i = 1; i <= top; i++) { const d = bins[i] - prevBins[i]; if (d > 0) s += d * (i * hz < 200 ? 1.6 : i * hz < 1500 ? 1 : .35); }
-  prevBins = Uint8Array.from(bins); return s / 255;
-}
-function buildEnv(now) {
-  const env = new Float32Array(T_N), t0 = now - T_SEC * 1000;
-  for (const f of frames) { if (f.t < t0) continue; const i = Math.min(T_N - 1, Math.floor((f.t - t0) / 1000 * T_ENV)); if (f.v > env[i]) env[i] = f.v; }
-  let m = 0; for (const v of env) m += v; m /= T_N; for (let i = 0; i < T_N; i++) env[i] = Math.max(0, env[i] - m * 1.2);
-  return env;
-}
-function acAt(env, lag) { const l0 = Math.floor(lag), fr = lag - l0; let s = 0, n = 0;
-  for (let i = Math.ceil(lag); i < T_N; i++) { s += env[i] * (env[i - l0] * (1 - fr) + (env[i - l0 - 1] || 0) * fr); n++; } return n ? s / n : 0; }
-function analyseTempo(now) {
-  if (frames.length < 120 || now - frames[0].t < 4000) return;
-  const env = buildEnv(now); let e0 = 0; for (const v of env) e0 += v * v; e0 /= T_N; if (e0 < 1e-5) { tempo.conf = 0; return; }
-  let best = 0, bb = 0, sum = 0, cnt = 0;
-  for (let bpm = 50; bpm <= 190; bpm += .5) {
-    const L = 60 * T_ENV / bpm; let sc = acAt(env, L) + .5 * acAt(env, L * 2) + .25 * acAt(env, L * 3);
-    sc *= Math.exp(-Math.pow(Math.log2(bpm / 125), 2) / (2 * .8 * .8)); sum += sc; cnt++;
-    if (sc > best) { best = sc; bb = bpm; }
-  }
-  const conf = Math.min(1, (best / (sum / cnt + 1e-9) - 1) / 4) * Math.min(1, acAt(env, 60 * T_ENV / bb) / e0 * 2.5);
-  tempo.conf = conf;
-  if (conf < .12) { if (now - tempo.lastGood > 6000 && tempo.locked) { tempo.locked = false; showBpm(); } return; }
-  // fold octave errors: if the candidate is half/double the current lock, keep the current one
-  let cand = bb; if (tempo.bpm) for (const r of [2, .5]) if (Math.abs(cand / r - tempo.bpm) / tempo.bpm < .04) cand = cand / r;
-  tempo.lastGood = now;
-  if (!tempo.bpm) { tempo.bpm = cand; tempo.locked = true; }
-  else if (Math.abs(cand - tempo.bpm) / tempo.bpm < .04) { tempo.bpm += (cand - tempo.bpm) * .25; tempo.miss = 0; tempo.locked = true; }
-  else if (++tempo.miss >= 4) { tempo.bpm = cand; tempo.miss = 0; tempo.next = 0; tempo.locked = true; }
-  // align the grid: pick the offset where onsets pile up on the beat positions
-  const T = 60000 / tempo.bpm, Ts = T / 1000 * T_ENV; let bo = 0, bs = -1;
-  for (let o = 0; o < Ts; o += .5) { let sc = 0; for (let k = 0; ; k++) { const idx = T_N - 1 - o - k * Ts; if (idx < 1) break; const i = Math.floor(idx); sc += env[i] * (1 - (idx - i)) + env[i + 1 > T_N - 1 ? i : i + 1] * (idx - i); } if (sc > bs) { bs = sc; bo = o; } }
-  const lastBeat = now - bo / T_ENV * 1000 - 40; // small allowance for audio latency
-  if (!tempo.next) { tempo.next = lastBeat + T; while (tempo.next < now) tempo.next += T; }
-  else { let err = (lastBeat - (tempo.next - T)) % T; if (err > T / 2) err -= T; if (err < -T / 2) err += T; tempo.next += err * .3; }
-  showBpm();
-}
 // ---- drop detection + effects ----
-// Watches for the classic build (energy climbs for a few seconds) -> brief dip -> bass surge pattern.
-// On a drop, a short special effect (flash, glitter or meteor) takes over the lights, then normal sync resumes.
+// The build-then-dip-then-surge pattern is detected in beat-engine.js. On a drop, a short
+// special effect takes over the lights, then normal sync resumes.
 const DROP_MS = 7000;
-let levHist = [], dropFx = { type: null, until: 0, hue: 0 }, building = false, buildFrom = 0, primeT = 0;
-let blackout = false, blackoutAt = 0, lastDropAt = -1e9, runStart = 0;
-function resetDrop() { blackout = false; levHist = []; dropFx = { type: null, until: 0, hue: 0 }; building = false; buildFrom = 0; primeT = 0; }
+let dropFx = { type: null, until: 0, hue: 0 };
+let blackout = false, building = false, runStart = 0;
+function resetDrop() { blackout = false; dropFx = { type: null, until: 0, hue: 0 }; building = false; drops.reset(); trans.reset(); }
 function detectDrop(now, lvl, b) {
-  if (!$('drops').checked || chillOn) { resetDrop(); return; }
-  if (dropFx.fireAt && now >= dropFx.fireAt) { dropFx.fireAt = 0; blackout = false; }
-  levHist.push({ t: now, v: lvl }); while (levHist.length && now - levHist[0].t > 8000) levHist.shift();
-  const recent = a => { let lo = 1, hi = 0; for (const f of levHist) if (now - f.t <= a) { if (f.v < lo) lo = f.v; if (f.v > hi) hi = f.v; } return { lo, hi }; };
-  const r3 = recent(3000), r1 = recent(700);
-  const r6 = recent(6000), r8 = recent(8000);
-  if (!building && now - runStart > 12000 && now - lastDropAt > 25000 && lvl - r6.lo > .25 && lvl > .45 && lvl >= r6.hi - .06) { building = true; buildFrom = now; } // energy steadily climbing over ~6s = buildup (not a fall, not right after a drop)
-  if (building && now - buildFrom > 3500 && lvl < r8.hi * .4 && lvl < .3) { primeT = now; if (!blackout) { blackout = true; blackoutAt = now; } } // the quiet moment before it hits: lights go fully dark
-  const surge = b > .55 && lvl > .3 && lvl - r1.lo > .12; // bass is back hard after the dip
-  if (building && surge && primeT && now - primeT < 4500) { // a real drop = buildup, then the quiet dip, then the surge
-    lastDropAt = now;
-    const types = ['burst', 'burst', 'burst', 'glitter', 'meteor'], gap = primeT ? 0 : 350; // no dip seen: a short blackout first
-    dropFx = { type: types[Math.floor(Math.random() * types.length)], until: now + gap + DROP_MS, hue: Math.random(), fireAt: gap ? now + gap : 0 };
-    blackout = gap > 0; blackoutAt = now; learnDrop(now);
-    building = false; primeT = 0;
+  const d = drops.update(now, lvl, b, { enabled: $('drops').checked && !chillOn, runStart });
+  blackout = d.blackout;
+  building = d.building;
+  if (d.drop) {
+    const types = ['burst', 'burst', 'burst', 'glitter', 'meteor', 'rise'];
+    dropFx = { type: types[Math.floor(Math.random() * types.length)], until: now + DROP_MS, hue: Math.random(), fireAt: 0 };
+    trans.drop(now, dropFx.type);
+    learnDrop(now);
   }
-  if (building && now - buildFrom > 26000) building = false;
-  if (blackout && !dropFx.fireAt && (!building || now - blackoutAt > 4500 || (primeT && now - primeT > 1500))) blackout = false; // never stay dark by mistake
+  if (d.building && tempo.locked) trans.build(now, d.progress, 60000 / tempo.bpm);
 }
 // returns true on frames where the beat grid crosses a beat; pulse = 1 right on a beat, fading to 0
 // Selective: only accent beats are reacted to (bass clearly above the recent beat average), plus a fallback
@@ -330,14 +299,17 @@ function gridBeat(now) {
   const T = 60000 / tempo.bpm; let beat = false;
   if (now >= tempo.next) { do tempo.next += T; while (tempo.next <= now); beatN++;
     const acc = sm.b > .3 && sm.b > accAvg * 1.12 + .03; accAvg += (sm.b - accAvg) * .25;
-    beat = true; selAt = now; selT = T * .85; strongBeat = acc || beatN % 4 === 1; } // every beat pulses; strong beats (accented, or the downbeat of each bar) also step the color
-  const since = Math.max(0, Math.min(1, (now - selAt) / selT));
-  return { beat, strong: beat && strongBeat, pulse: selAt ? Math.pow(1 - since, 2) : 0 };
+    beat = true; selAt = now; selT = T * .85; strongBeat = acc || beatN % 4 === 1;
+    // the light only hits as hard as the music does: an onset that barely clears the room's
+    // gate gives a soft glow, a real kick gives the full pulse
+    trans.beat(now, strength.at(now), T);
+  }
+  return { beat, strong: beat && strongBeat, pulse: 0 };
 }
 let peakRaw = .06, quietSince = 0, loudSince = 0, silent = false, silentAt = 0;
 function silentFrame(now) { // no music: settle to a calm, dim hold of the current color; forget the beat grid so the next song relocks
   sm.b = sm.m = sm.h = 0; level *= .9; prevB = 0;
-  if (now - silentAt > 3000 && tempo.bpm) { const r = running; resetTempo(); resetDrop(); frames = []; }
+  if (now - silentAt > 3000 && tempo.bpm) { const r = running; resetTempo(); resetDrop(); }
   cur = cur || color.rgb.slice(); color.dim += (12 - color.dim) * .08; color.rgb = cur.map(Math.round);
   paint(color.rgb, 0, 0); const c = $('viz').getContext('2d'); c.clearRect(0, 0, 600, 90);
 }
@@ -347,10 +319,13 @@ function loop() {
   if (SP.tok && $('sp').checked && performance.now() - SP.next > 0) pollSpotify();
   trackLogic(performance.now());
   bins = bins || new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(bins);
+  binsBeat = binsBeat || new Uint8Array(analyserBeat.frequencyBinCount); analyserBeat.getByteFrequencyData(binsBeat);
   const hz = ctx.sampleRate / analyser.fftSize, avg = (a, b) => { let s = 0, n = 0; for (let i = Math.max(1, Math.floor(a / hz)); i <= Math.floor(b / hz); i++) { s += bins[i]; n++; } return n ? s / n / 255 : 0; };
   const auto = $('auto').checked, now = performance.now();
-  frames.push({ t: now, v: onsetOf(bins, hz) }); while (frames.length && now - frames[0].t > T_SEC * 1000 + 500) frames.shift();
-  if (now - tempo.lastAn > 300) { tempo.lastAn = now; if ($('lock').checked) analyseTempo(now); }
+  const onset = onsetDet.update(binsBeat, hz);
+  strength.push(now, onset, onsetDet.gate);
+  tempo.push(now, onset);
+  if (now - lastAn > 300) { lastAn = now; if ($('lock').checked) tempo.analyse(now); }
   const rb = avg(30, 160), rm = avg(160, 2000), rh = avg(2000, 6000);
   // ---- silence detection: raw level (before auto-tune scaling) against its own recent peak ----
   const rawE = rb * .5 + rm * .4 + rh * .1; peakRaw = Math.max(rawE, peakRaw * .9996, .06);
@@ -384,7 +359,8 @@ function loop() {
   const useGrid = $('lock').checked && tempo.locked && !calibrating, g = useGrid ? gridBeat(now) : { beat: false, pulse: 0 };
   if (useGrid) { beat = g.beat; if (beat) lastBeat = now; }
   const strong = useGrid ? g.strong : beat; if (!useGrid) { if (beat) ufall = 1; ufall *= .9; } // without a tempo lock, pulse follows detected beats
-  const pls = useGrid ? g.pulse : ufall;
+  const tr = trans.frame(now);
+  const pls = useGrid ? Math.max(tr.pulse, tr.riser * .7) : ufall;
   if (!calibrating) detectDrop(now, level, sm.b);
   const speed = auto ? 1 : +$('speed').value, minb = auto ? 28 : +$('minb').value;
   const dimOf = e => minb + (100 - minb) * Math.min(1, e);
@@ -401,6 +377,9 @@ function loop() {
     } else if (dropFx.type === 'glitter') { // palette sparkles, a new one at most every ~0.3s, eased
       if (now - (dropFx.last || 0) > 170) { dropFx.last = now; dropFx.col = P ? P[Math.floor(Math.random() * P.length)] : hsv(Math.random(), 1, 1); dropFx.d = 70 + Math.random() * 30; }
       tgt = dropFx.col; dim = 20 + (dropFx.d - 20) * fade * (.45 + .55 * Math.max(pls, 1 - (now - dropFx.last) / 170)); k = .45;
+    } else if (dropFx.type === 'rise') { // beat up: the colour climbs and the light opens up over a second
+      dropFx.hue = (dropFx.hue + .006 * (1 + pls)) % 1; tgt = pal(dropFx.hue);
+      dim = 18 + 82 * fade * (.4 + .6 * Math.min(1, fxT / .9)); k = .12;
     } else { // meteor: palette sweep, gentle lift on each beat
       dropFx.hue = (dropFx.hue + .012) % 1; tgt = pal(dropFx.hue);
       dim = 25 + (pls * 70 + 5) * fade; if (strong) dropFx.hue = (dropFx.hue + .05) % 1; k = .3;
@@ -425,27 +404,47 @@ function loop() {
   else { palT += .0004 * speed; tgt = pal(palT); dim = dimOf(.3 + level * .3 + pls * .4); }
   k = Math.min(.5, k);
   cur = cur || tgt.slice(); for (let i = 0; i < 3; i++) cur[i] += (tgt[i] - cur[i]) * k;
-  color.dim += (dim - color.dim) * (chillOn ? .04 : dim > color.dim ? .7 : .28); // fast attack so each beat is visible, quick release
-    color.rgb = cur.map(Math.round);
+  // Brightness 1-10 scales the whole output, and the glide caps how far the level can move in
+  // one frame, so nothing snaps: a beat swells over about a tenth of a second, never instantly.
+  const dt = lastFrameAt ? Math.min(120, now - lastFrameAt) : 16.7; lastFrameAt = now;
+  const lifted = Math.min(100, dim + tr.lift * 18);
+  color.dim = dimGlide.step(lifted * BE.brightnessScale(brightLevel), dt, pls > .3 || tr.impact > .1);
+  color.rgb = cur.map(Math.round);
   paint(color.rgb, level, pls);
   const c = $('viz').getContext('2d'), W = 600, H = 90; c.clearRect(0, 0, W, H);
   const n = 64; for (let i = 0; i < n; i++) { const v = bins[Math.floor(Math.pow(i / n, 2) * 200) + 1] / 255; c.fillStyle = `rgb(${color.rgb})`; c.globalAlpha = .85; c.fillRect(i * (W / n) + 1, H - v * H, W / n - 3, v * H); }
   c.globalAlpha = 1;
 }
 
+// ---- brightness 1-10 ----
+// 10 is full, 5 is a little over half, 1 is a dim night light. Saved with the other settings.
+let brightLevel = Math.max(1, Math.min(10, +(localStorage.getItem('wiz_bright') || 7)));
+function applyBright() { if ($('bright')) { $('bright').value = brightLevel; } if ($('brightout')) $('brightout').textContent = brightLevel; }
+applyBright();
+if ($('bright')) $('bright').oninput = () => { brightLevel = +$('bright').value; localStorage.setItem('wiz_bright', brightLevel); applyBright(); if (!running && !demoOn) post({ r: color.rgb[0], g: color.rgb[1], b: color.rgb[2], dimming: Math.round(60 * BE.brightnessScale(brightLevel)) }); };
+
 // ---- in-page demo: simulated song (groove, build, blackout, drop) drives the cone, background glow and three virtual bulbs. No mic or bulbs needed ----
-let demoOn = false, demoT0 = 0, demoHue = 0, demoCol = null, demoLast = 0;
+let demoOn = false, demoT0 = 0, demoHue = 0, demoCol = null, demoLast = 0, demoBeatIdx = -1, demoDropped = false;
 $('demo').onclick = () => demoOn ? stopDemo() : startDemo();
 function startDemo() { if (running) return; demoOn = true; hist = []; demoT0 = performance.now(); $('demo').textContent = 'Stop demo'; $('sim').hidden = false; $('sim').innerHTML = '<i></i><i></i><i></i>'; setStatus('Demo', true); requestAnimationFrame(demoFrame); }
 function stopDemo() { demoOn = false; blackout = false; $('demo').textContent = 'Watch demo'; $('sim').hidden = true; setStatus('Idle'); paint(color.rgb, 0, 0); }
 function demoFrame(now) {
   if (!demoOn) return; requestAnimationFrame(demoFrame);
   const t = (now - demoT0) / 1000, cyc = t % 26, bps = 124 / 60, build = cyc >= 10 && cyc < 16, drop = cyc >= 17 && cyc < 24;
-  const ph = (t * bps * (build ? 2 : 1)) % 1, pulse = Math.pow(1 - ph, 2); blackout = cyc >= 16 && cyc < 17;
+  // the demo drives the same transition envelopes as live playback, so the build, the beat ups
+  // and the drop you see here are the real ones
+  const bpmNow = 124 * (build ? 2 : 1), beatMs = 60000 / bpmNow, bi = Math.floor(t * bpmNow / 60);
+  if (bi !== demoBeatIdx) { demoBeatIdx = bi; trans.beat(now, build ? .8 : 1, beatMs); }
+  if (build) trans.build(now, (cyc - 10) / 6, beatMs);
+  if (cyc >= 16 && cyc < 17 && !demoDropped) { demoDropped = true; trans.drop(now, 'burst'); }
+  if (cyc < 15) demoDropped = false;
+  const tr = trans.frame(now), pulse = tr.pulse;
+  blackout = cyc >= 16 && cyc < 17;
   let lvl = cyc < 10 ? .4 + .15 * pulse : build ? .35 + .55 * (cyc - 10) / 6 : drop ? .95 : cyc >= 24 ? .25 : .1;
   const P = broOn ? null : PALETTES[palName];
-  if (drop) { if (now - demoLast > 60000 / 124 / 2) { demoLast = now; demoCol = P ? P[Math.floor(Math.random() * P.length)] : hsv(Math.random(), 1, 1); } color.rgb = demoCol || [255, 0, 80]; color.dim = 55 + 45 * pulse; }
-  else { demoHue = (demoHue + .0008 + (Math.floor(t * bps) !== Math.floor((t - .02) * bps) && Math.floor(t * bps) % 4 === 0 ? .06 : 0)) % 1; color.rgb = pal(demoHue).map(Math.round); color.dim = blackout ? 0 : 18 + 82 * Math.min(1, lvl * .4 + pulse * .6); }
+  const scale = BE.brightnessScale(brightLevel);
+  if (drop) { if (now - demoLast > 60000 / 124 / 2) { demoLast = now; demoCol = P ? P[Math.floor(Math.random() * P.length)] : hsv(Math.random(), 1, 1); } color.rgb = demoCol || [255, 0, 80]; color.dim = (55 + 45 * pulse) * scale; }
+  else { demoHue = (demoHue + .0008 + (Math.floor(t * bps) !== Math.floor((t - .02) * bps) && Math.floor(t * bps) % 4 === 0 ? .06 : 0)) % 1; color.rgb = pal(demoHue).map(Math.round); color.dim = blackout ? 0 : (18 + 82 * Math.min(1, lvl * .4 + pulse * .6 + tr.lift * .25)) * scale; }
   hist.push({ t: now, rgb: color.rgb, dim: color.dim }); while (hist.length > 1 && now - hist[0].t > 2000) hist.shift();
   paint(color.rgb, blackout ? 0 : lvl, blackout ? 0 : pulse);
   [...$('sim').children].forEach((el, i) => { const f = sampleAt(now - i * 150), d = blackout ? 0 : f.dim / 100; el.style.background = `rgb(${f.rgb})`; el.style.opacity = .15 + .85 * d; el.style.boxShadow = `0 0 ${10 + 40 * d}px ${4 + 10 * d}px rgba(${f.rgb},${.7 * d})`; });

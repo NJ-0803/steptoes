@@ -17,14 +17,18 @@ That's it. No account, no sign-up.
 
 ## How it works
 
-- **Listening.** The browser hears the music through your microphone, or directly from a Chrome/Edge tab if you tick "Capture audio from this computer". All analysis happens on your machine.
-- **Beat.** Steptoes detects the tempo (BPM) of the song from the last few seconds of audio and locks the lights to the beat grid. Every beat gives a clear brightness pulse, strong beats step the color. It follows tempo changes between songs, and falls back to following bass hits when no clear tempo exists (speech, ambient).
-- **Drops.** It listens for the classic pattern, a build-up, a brief quiet dip, then the drop. On the dip the lights go fully off, and on the drop they burst hard in color. A short special effect (flash, glitter or meteor) plays for a few seconds, then normal sync resumes.
+- **Listening.** By default the browser takes the music straight from a Chrome/Edge tab or the system audio, so it hears the song and none of the room. Untick that to use the microphone instead; the microphone path is still there and now filters out rumble below 120 Hz. All analysis happens on your machine.
+- **Beat.** Steptoes detects the tempo of the song from the last few seconds of audio and locks the lights to the beat grid. It searches 50-90 BPM, which is where slow songs live, and when two tempos score close it takes the slower one, so a 65 BPM track reads 65 instead of 130. Every beat gives a soft swell rather than a snap, and the swell is only as strong as the hit that caused it. Fast tracks above 90 BPM read as their slower subdivision on purpose.
+- **Noise.** With the microphone, the beat detector only looks above 120 Hz (so rumble, traffic and fan noise drop out) and gates onsets on a threshold that follows the room, measured from a rolling median plus a multiple of the median absolute deviation. A hiss that never rises above that gate does not move the lights. Better still, tick "Listen to this computer's audio directly" and the room is out of the picture entirely.
+- **Builds.** While the energy climbs, the lights step up in pulses that double in rate as the build goes on, then the lights drop out for the moment before the drop.
+- **Drops.** It listens for the classic pattern, a build-up, a brief quiet dip, then the drop. On the dip the lights go fully off, and on the drop they burst hard in colour: flash, glitter, meteor or a rising sweep. A short effect plays for a few seconds, then normal sync resumes.
+- **Transitions.** Every beat swells instead of switching, the colour moves on the phrase (every 8 beats) rather than at random, and a brightness limiter caps how far the level can travel in one frame, so nothing twitches.
 - **Silence.** When the music pauses, the lights settle to a dim hold within about a second, and resume instantly when it comes back.
 - **Auto-tune.** After Start, Steptoes listens for about 5 seconds to learn your room and music level, then keeps adapting. It remembers what it learned for next time. "Re-learn the room" is under Fine tuning.
 
 ## Modes and styles
 
+- **Brightness** (Style tab): 1 to 10. 10 is full output, 5 is a little over half, 1 is a dim night light. It is saved with your other settings and scales everything the app sends to the bulbs.
 - **Pulse** (default): colors drift, brightness follows the music.
 - **Beat**: a new palette color on every beat.
 - **Spectrum**: bass, mids and highs mix the color.
