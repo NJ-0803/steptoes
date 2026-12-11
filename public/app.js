@@ -124,8 +124,11 @@ $('start').onclick = async () => {
   if (!helperOk && !(await findHelper())) { msg('The local helper is not running. Start it (node server.js), then press Start again.'); go('lights'); return; }
   if (!ips().length) { msg('Select at least one light first.'); go('lights'); return; }
   await probeLamps();
-  if (!ips().some(ip => reach.has(ip))) { msg('The lamp is not answering. Check it is powered, on the same WiFi as this computer, and that "Allow local communication" is on in the WiZ app (Settings, Security). Then press Scan again on the Lights tab.'); go('lights'); return; }
-  msg('');
+  // a lamp that does not answer the probe still gets to run: the probe can miss a lamp that is
+  // reachable by unicast (discovery is broadcast only), and blocking him would be worse than a
+  // dim lamp. The badge stays honest about it.
+  if (!ips().some(ip => reach.has(ip))) msg('Heads up: the lamp is not answering the check. If nothing lights up, see the Lights tab: same WiFi, and "Allow local communication" on in the WiZ app (Settings, Security).');
+  else msg('');
   try {
     if ($('tab').checked) {
       stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
