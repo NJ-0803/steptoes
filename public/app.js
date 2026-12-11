@@ -20,6 +20,7 @@ function drawLamp() {
   const el = $('lamp'); if (!el) return;
   const want = ips(), ok = want.filter(ip => reach.has(ip));
   if (!want.length) { el.textContent = 'No lamp selected'; el.className = 'status'; return; }
+  if (!helperOk) { el.textContent = 'Lamp: cannot check'; el.className = 'status warn'; return; }
   if (!lastProbe) { el.textContent = 'Lamp: checking...'; el.className = 'status'; return; }
   if (ok.length === want.length) { el.textContent = want.length > 1 ? `Lamps: ${want.length} answering` : 'Lamp: connected'; el.className = 'status live'; }
   else if (!ok.length) { el.textContent = 'Lamp: not reachable'; el.className = 'status bad'; }
