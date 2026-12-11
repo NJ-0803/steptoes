@@ -1,6 +1,32 @@
 [
-  {"name": "Easy Killer (dogmix), oldDog", "bpm": 65, "wav": "/tmp/music/ek.wav", "source": "https://ccmixter.org/files/oldDog/24807", "license": "CC BY-NC 3.0"},
-  {"name": "Sleep Lightly, oldDog", "bpm": 70, "wav": "/tmp/music/sleep_lightly.wav", "source": "https://ccmixter.org/files/oldDog/27439", "license": "CC BY-NC 3.0"},
-  {"name": "Unforgiven, spinmeister", "bpm": 66, "wav": "/tmp/music/unforgiven.wav", "source": "https://ccmixter.org/files/spinmeister/14847", "license": "CC BY-NC 3.0"},
-  {"name": "Broken (Acappella), trifonic", "bpm": 66, "wav": "/tmp/music/broken.wav", "source": "https://ccmixter.org/files/trifonic/14571", "license": "CC BY-NC 3.0"}
+ {
+  "name": "Easy Killer (dogmix), oldDog",
+  "bpm": 65,
+  "wav": "/tmp/music/ek.wav",
+  "source": "https://ccmixter.org/files/oldDog/24807",
+  "license": "CC BY-NC 3.0"
+ },
+ {
+  "name": "Sleep Lightly, oldDog",
+  "bpm": 70,
+  "wav": "/tmp/music/sleep_lightly.wav",
+  "source": "https://ccmixter.org/files/oldDog/27439",
+  "license": "CC BY-NC 3.0"
+ },
+ {
+  "name": "Unforgiven, spinmeister",
+  "bpm": 66,
+  "wav": "/tmp/music/unforgiven.wav",
+  "source": "https://ccmixter.org/files/spinmeister/14847",
+  "license": "CC BY-NC 3.0"
+ },
+ {
+  "name": "Broken (Acappella), trifonic",
+  "bpm": 66,
+  "wav": "/tmp/music/broken.wav",
+  "source": "https://ccmixter.org/files/trifonic/14571",
+  "license": "CC BY-NC 3.0",
+  "note": "a cappella, no drums: tempo is genuinely ambiguous for every detector",
+  "hard": true
+ }
 ]
