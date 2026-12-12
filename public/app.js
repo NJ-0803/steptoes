@@ -87,17 +87,55 @@ function drawBulbs() {
 async function scan() {
   $('findmsg').textContent = 'Looking for lights on your WiFi...';
   try { const r = await fetch(API + '/api/discover'); if (!r.ok) throw new Error('http ' + r.status); const l = await r.json();
+    const saved = known.slice(), fresh = l.filter(ip => !saved.includes(ip)), silent = saved.filter(ip => !l.includes(ip));
     l.forEach(ip => { if (!known.includes(ip)) { known.push(ip); picked.add(ip); } }); saveBulbs();
     // the scan is itself a round trip: only bulbs that answered are in the list
     lastProbe = performance.now(); reach = new Set(l); drawBulbs(); drawLamp();
-    $('findmsg').textContent = l.length ? `Found ${l.length} light${l.length > 1 ? 's' : ''}. Tap to select or deselect. Tapping blinks the light.` : (known.length ? 'No light answered. Check the lamp is on, on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security).' : 'No lights found. Check this computer is on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security). You can also add one by IP below.'); }
+    if (l.length) {
+      let t = `Found ${l.length} light${l.length > 1 ? 's' : ''}. Tap to select or deselect. Tapping blinks the light.`;
+      if (fresh.length) t += ` New address${fresh.length > 1 ? 'es' : ''}: ${fresh.join(', ')}.`;
+      if (silent.length) t += ` Saved but not answering: ${silent.join(', ')}. If a lamp changed address, remove the old one by tapping it.`;
+      $('findmsg').textContent = t;
+    } else if (saved.length) {
+      $('findmsg').textContent = 'None of the saved addresses answered (' + saved.join(', ') + '). Either their addresses changed, or this computer cannot reach the lamp: check it is on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security). If you know the lamp\'s current address (WiZ app, lamp settings, About), add it below.';
+    } else {
+      $('findmsg').textContent = 'No lights found. Check this computer is on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security). You can also add one by IP below.';
+    } }
   catch { const up = await findHelper();
     if (!up) $('findmsg').textContent = 'Cannot reach the Steptoes app on this computer. Open it (or run node server.js), then tap Scan again.';
     else if (!helperVer) $('findmsg').innerHTML = 'The Steptoes helper on this computer is an old version. <a href="https://github.com/NJ-0803/steptoes/releases/latest" target="_blank" rel="noopener">Get the new app</a> (or pull the latest code), open it, then tap Scan again.';
     else $('findmsg').textContent = 'Scan failed even though the app is up. Tap Scan again, or restart the Steptoes app.'; }
 }
 $('find').onclick = async () => { if (!helperOk && !(await findHelper())) return; scan(); };
-$('add').onclick = () => { const ip = $('manual').value.trim(); if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { if (!known.includes(ip)) known.push(ip); picked.add(ip); saveBulbs(); drawBulbs(); $('manual').value = ''; } };
+// Adding a light by IP checks it before believing it: an address that nothing answers is kept but
+// marked, so a typo or a stale lease does not look like a working lamp.
+async function probeOne(ip) {
+  try {
+    const r = await fetch(API + '/api/probe', { method: 'POST', body: JSON.stringify({ ips: [ip] }) });
+    if (r.ok) { const j = await r.json(); return !!j[ip]; }
+  } catch {}
+  try {
+    const r = await fetch(API + '/api/discover');
+    if (r.ok) { const l = await r.json(); return l.includes(ip); }
+  } catch {}
+  return false;
+}
+$('add').onclick = async () => {
+  const ip = $('manual').value.trim();
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { $('findmsg').textContent = 'That does not look like an IP address. It should look like 192.168.1.42.'; return; }
+  if (!known.includes(ip)) known.push(ip);
+  picked.add(ip); saveBulbs(); drawBulbs(); $('manual').value = '';
+  $('findmsg').textContent = 'Checking ' + ip + '...';
+  const answered = await probeOne(ip);
+  lastProbe = performance.now();
+  if (answered) { reach.add(ip); $('findmsg').textContent = 'Added ' + ip + '. It answered, so that is your lamp.'; }
+  else {
+    reach.delete(ip);
+    $('findmsg').textContent = 'Added ' + ip + ', but nothing answered at that address. If the address is right, this computer cannot reach the lamp: check it is on the same WiFi, and that "Allow local communication" is on in the WiZ app (Settings, Security).';
+  }
+  drawBulbs(); drawLamp();
+  if (answered) { post({ r: 255, g: 255, b: 255, dimming: 60 }); setTimeout(() => !running && post({ warm: true }), 400); }
+};
 drawBulbs(); findHelper().then(ok => ok ? (scan(), startProbing()) : ($('findmsg').textContent = 'Start the local helper, then press Scan again.'));
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => { mode = b.dataset.m; document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x === b)); });
 async function listMics() {
